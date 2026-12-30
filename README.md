@@ -1,5 +1,7 @@
 # Sensor Range vs. Collision Rate
 
+**[Open the interactive simulator](https://anshulp28.github.io/research-robotsim/)**
+
 A from-scratch, pure-Python 2D simulation that tests how the maximum
 detection range of a robot's distance sensor affects how often the robot
 collides with obstacles.
