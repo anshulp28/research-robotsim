@@ -63,15 +63,15 @@ Optional: `python analysis/visualize.py` saves example robot paths to
 
 ## Interactive simulator (browser)
 
-`docs/index.html` is a single self-contained page that runs the same
+`index.html` is a single self-contained page that runs the same
 simulation in the browser: pick a sensor range, set or load a start pose,
 watch the robot, and run all 300 trials. Its core is a line-by-line port of
 `src/`, and it reproduces every row of `data/results.csv` exactly (same
 seeds, same start poses, same collision counts).
 
-- Online (GitHub Pages, set to serve `main` / `docs`):
+- Online (GitHub Pages, serving `main` / root):
   https://anshulp28.github.io/research-robotsim/
-- Offline: download `docs/index.html` and open it in any browser.
+- Offline: download `index.html` and open it in any browser.
 
 ## License
 
