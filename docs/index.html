@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor range simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+  /* Layout: square arena canvas on the left, one control column on the right; stacks below 820px. */
+  :root {
+    --bg: #ffffff;
+    --fg: #14181f;
+    --muted: #5b6472;
+    --line: #e3e6eb;
+    --panel: #f6f7f9;
+    --accent: #2563eb;
+    --good: #15803d;
+    --bad: #dc2626;
+    --obstacle: #8b93a1;
+    color-scheme: light;
+    --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1217; --fg: #e8ebf0; --muted: #9aa3b2; --line: #272c35; --panel: #171b22;
+      --accent: #6ea0ff; --good: #4ade80; --bad: #f87171; --obstacle: #6b7381;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1217; --fg: #e8ebf0; --muted: #9aa3b2; --line: #272c35; --panel: #171b22;
+    --accent: #6ea0ff; --good: #4ade80; --bad: #f87171; --obstacle: #6b7381;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font-family: var(--font); font-size: 15px; line-height: 1.5;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 28px 48px;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 6px; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+  .lede { margin: 0 0 24px; color: var(--muted); max-width: 62ch; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 28px; align-items: start; }
+  @media (max-width: 820px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+  .arena { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 0.82rem; }
+  .legend li { display: flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .sw.line { width: 16px; height: 2px; border-radius: 1px; }
+
+  .controls { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .label, legend { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 0; margin: 0 0 8px; }
+
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label { text-align: center; padding: 9px 4px; cursor: pointer; border-left: 1px solid var(--line); font-weight: 500; line-height: 1.25; }
+  .seg label:first-of-type { border-left: 0; }
+  .seg label small { display: block; font-weight: 400; color: var(--muted); font-size: 0.75rem; }
+  .seg input:checked + label { background: var(--accent); color: #fff; }
+  .seg input:checked + label small { color: rgba(255, 255, 255, 0.85); }
+  .seg input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+  .slider { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 4.2rem; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .slider output { text-align: right; font-variant-numeric: tabular-nums; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, select, input[type="number"] {
+    font: inherit; color: var(--fg); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px;
+  }
+  button { cursor: pointer; font-weight: 500; }
+  button:hover { background: var(--panel); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; min-width: 6.5rem; }
+  button.primary:hover { filter: brightness(1.08); background: var(--accent); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type="number"] { width: 5rem; font-variant-numeric: tabular-nums; }
+  .hint { color: var(--muted); font-size: 0.82rem; margin: 6px 0 0; }
+
+  dl.readout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; padding: 14px; background: var(--panel); border-radius: 8px; }
+  dl.readout dt { color: var(--muted); }
+  dl.readout dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
+  .st-goal { color: var(--good); }
+  .st-timeout, .st-hit { color: var(--bad); }
+
+  .tablewrap { overflow-x: auto; margin-top: 12px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+  th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  th { font-weight: 500; color: var(--muted); font-size: 0.8rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Sensor range simulator</h1>
+  <p class="lede">A robot drives from the lower-left corner to the green goal through five obstacles. It only sees straight ahead, up to the sensor range you pick. Change the range or the start and watch what happens.</p>
+
+  <div class="layout">
+    <div>
+      <div class="arena"><canvas id="arena" aria-label="Top-down view of the 10 by 10 meter arena with the robot, obstacles and goal"></canvas></div>
+      <ul class="legend" aria-label="Legend">
+        <li><span class="sw" style="background:var(--accent)"></span>Robot</li>
+        <li><span class="sw line" style="background:var(--muted)"></span>Sensor ray</li>
+        <li><span class="sw line" style="background:var(--bad)"></span>Ray hitting an obstacle</li>
+        <li><span class="sw" style="background:var(--obstacle)"></span>Obstacle</li>
+        <li><span class="sw" style="background:var(--good)"></span>Goal</li>
+        <li><span class="sw" style="background:var(--bad)"></span>Collision</li>
+      </ul>
+    </div>
+
+    <div class="controls">
+      <fieldset>
+        <legend>Sensor range</legend>
+        <div class="seg" role="radiogroup">
+          <input type="radio" name="range" id="r0" value="0" checked><label for="r0">0.5 m<small>Short</small></label>
+          <input type="radio" name="range" id="r1" value="1"><label for="r1">0.8 m<small>Medium</small></label>
+          <input type="radio" name="range" id="r2" value="2"><label for="r2">1.2 m<small>Long</small></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Start pose</legend>
+        <div class="slider"><label for="sx">Start X</label><input type="range" id="sx" min="0.2" max="0.8" step="0.01"><output id="sxv" for="sx"></output></div>
+        <div class="slider"><label for="sy">Start Y</label><input type="range" id="sy" min="0.2" max="0.8" step="0.01"><output id="syv" for="sy"></output></div>
+        <div class="slider"><label for="sh">Heading</label><input type="range" id="sh" min="30" max="60" step="0.1"><output id="shv" for="sh"></output></div>
+        <div class="row" style="margin-top:10px">
+          <label for="trial">Experiment trial</label>
+          <input type="number" id="trial" min="1" max="100" value="1">
+          <button type="button" id="loadTrial">Load start</button>
+        </div>
+        <p class="hint">Loads the exact start the experiment used for that trial (1 to 100) at the selected range.</p>
+      </fieldset>
+
+      <div>
+        <div class="row">
+          <button type="button" class="primary" id="run">Run</button>
+          <button type="button" id="reset">Reset</button>
+          <label for="speed" style="margin-left:auto">Speed</label>
+          <select id="speed">
+            <option value="1">1x</option>
+            <option value="4" selected>4x</option>
+            <option value="16">16x</option>
+            <option value="64">64x</option>
+          </select>
+        </div>
+      </div>
+
+      <dl class="readout" aria-live="off">
+        <dt>Status</dt><dd id="oStatus">Ready</dd>
+        <dt>Mode</dt><dd id="oMode">-</dd>
+        <dt>Sensor reading</dt><dd id="oSensor">-</dd>
+        <dt>Collisions</dt><dd id="oColl">0</dd>
+        <dt>Time</dt><dd id="oTime">0.00 s</dd>
+        <dt>Distance to goal</dt><dd id="oDist">-</dd>
+      </dl>
+
+      <div>
+        <div class="label">Full experiment</div>
+        <div class="row"><button type="button" id="batch">Run all 300 trials</button><span class="hint" id="batchNote" style="margin:0"></span></div>
+        <div class="tablewrap" id="batchOut" hidden>
+          <table>
+            <thead><tr><th>Range</th><th>Mean collisions</th><th>SD</th><th>Reached goal</th></tr></thead>
+            <tbody id="batchRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==CORE START==
+// Simulation core: a direct port of the Python repo (src/config.py, robot.py, sensor.py,
+// algorithm.py, environment.py, simulator.py). No DOM here.
+const CFG = {
+  GOAL: [9.5, 9.5], GOAL_R: 0.3,
+  OBS: [[2, 2], [3.5, 3.5], [5, 5], [6.5, 6.5], [8, 8]], OBS_R: 0.2,
+  ROBOT_R: 0.15, WHEEL_BASE: 0.2, V: 0.5, MAX_OMEGA: 1.5, K_ANGLE: 2.0,
+  TURN_V: 0.2, TURN_T: 0.4, DT: 0.05, MAX_STEPS: 6000,
+  RANGES: [0.5, 0.8, 1.2], NAMES: ['short', 'medium', 'long']
+};
+
+function wrapToPi(a) { // same result as Python's float modulo
+  let m = (a + Math.PI) % (2 * Math.PI);
+  if (m !== 0 && m < 0) m += 2 * Math.PI;
+  return m - Math.PI;
+}
+
+// Mersenne Twister, seeded the way Python's random.seed(int) does it,
+// so a trial gets the same start pose as the Python experiment.
+function pyRandom(seed) {
+  const N = 624, M = 397, mt = new Uint32Array(N);
+  let mti = N;
+  function initGenrand(s) {
+    mt[0] = s >>> 0;
+    for (let i = 1; i < N; i++) {
+      const prev = mt[i - 1] ^ (mt[i - 1] >>> 30);
+      mt[i] = (Math.imul(1812433253, prev) + i) >>> 0;
+    }
+  }
+  function initByArray(key) {
+    initGenrand(19650218);
+    let i = 1, j = 0, k = Math.max(N, key.length);
+    for (; k; k--) {
+      const prev = mt[i - 1] ^ (mt[i - 1] >>> 30);
+      mt[i] = ((mt[i] ^ Math.imul(prev, 1664525)) + key[j] + j) >>> 0;
+      i++; j++;
+      if (i >= N) { mt[0] = mt[N - 1]; i = 1; }
+      if (j >= key.length) j = 0;
+    }
+    for (k = N - 1; k; k--) {
+      const prev = mt[i - 1] ^ (mt[i - 1] >>> 30);
+      mt[i] = ((mt[i] ^ Math.imul(prev, 1566083941)) - i) >>> 0;
+      i++;
+      if (i >= N) { mt[0] = mt[N - 1]; i = 1; }
+    }
+    mt[0] = 0x80000000;
+  }
+  function genrand() {
+    let y;
+    if (mti >= N) {
+      let kk;
+      for (kk = 0; kk < N - M; kk++) {
+        y = (mt[kk] & 0x80000000) | (mt[kk + 1] & 0x7fffffff);
+        mt[kk] = mt[kk + M] ^ (y >>> 1) ^ ((y & 1) ? 0x9908b0df : 0);
+      }
+      for (; kk < N - 1; kk++) {
+        y = (mt[kk] & 0x80000000) | (mt[kk + 1] & 0x7fffffff);
+        mt[kk] = mt[kk + (M - N)] ^ (y >>> 1) ^ ((y & 1) ? 0x9908b0df : 0);
+      }
+      y = (mt[N - 1] & 0x80000000) | (mt[0] & 0x7fffffff);
+      mt[N - 1] = mt[M - 1] ^ (y >>> 1) ^ ((y & 1) ? 0x9908b0df : 0);
+      mti = 0;
+    }
+    y = mt[mti++];
+    y ^= (y >>> 11);
+    y ^= (y << 7) & 0x9d2c5680;
+    y ^= (y << 15) & 0xefc60000;
+    y ^= (y >>> 18);
+    return y >>> 0;
+  }
+  initByArray([seed >>> 0]);
+  return {
+    random() { const a = genrand() >>> 5, b = genrand() >>> 6; return (a * 67108864 + b) / 9007199254740992; },
+    uniform(lo, hi) { return lo + (hi - lo) * this.random(); }
+  };
+}
+
+function startPoseForSeed(seed) {
+  const r = pyRandom(seed);
+  const x = 0.5 + r.uniform(-0.3, 0.3);
+  const y = 0.5 + r.uniform(-0.3, 0.3);
+  const theta = Math.PI / 4 + r.uniform(-15, 15) * (Math.PI / 180);
+  return { x, y, theta };
+}
+
+function rayCircle(ox, oy, dx, dy, cx, cy, r) {
+  const fx = ox - cx, fy = oy - cy;
+  const b = fx * dx + fy * dy;
+  const c = fx * fx + fy * fy - r * r;
+  const disc = b * b - c;
+  if (disc < 0) return null;
+  const root = Math.sqrt(disc);
+  const tNear = -b - root, tFar = -b + root;
+  if (tNear > 0) return tNear;
+  if (tFar > 0) return tFar;
+  return null;
+}
+
+function readSensor(x, y, theta, maxRange) {
+  const dx = Math.cos(theta), dy = Math.sin(theta);
+  let nearest = maxRange;
+  for (const [cx, cy] of CFG.OBS) {
+    const t = rayCircle(x, y, dx, dy, cx, cy, CFG.OBS_R);
+    if (t !== null && t < nearest) nearest = t;
+  }
+  return nearest;
+}
+
+function newSim(rangeIdx, x, y, theta) {
+  return {
+    rangeIdx, range: CFG.RANGES[rangeIdx], x, y, theta,
+    mode: 'seek', timer: 0, steps: 0, collisions: 0, wasInContact: false, inContact: false,
+    done: false, reached: false, path: [[x, y]], hits: []
+  };
+}
+
+function atGoal(s) { return Math.hypot(CFG.GOAL[0] - s.x, CFG.GOAL[1] - s.y) < CFG.GOAL_R; }
+
+function stepSim(s) {
+  const reading = readSensor(s.x, s.y, s.theta, s.range);
+  if (s.mode === 'seek' && reading < s.range) { s.mode = 'turn'; s.timer = CFG.TURN_T; }
+
+  let vl, vr;
+  if (s.mode === 'turn') {
+    vl = -CFG.TURN_V; vr = CFG.TURN_V;
+    s.timer -= CFG.DT;
+    if (s.timer <= 1e-9) s.mode = 'seek';
+  } else {
+    const toGoal = Math.atan2(CFG.GOAL[1] - s.y, CFG.GOAL[0] - s.x);
+    const err = wrapToPi(toGoal - s.theta);
+    const omega = Math.max(-CFG.MAX_OMEGA, Math.min(CFG.MAX_OMEGA, CFG.K_ANGLE * err));
+    vl = CFG.V - omega * CFG.WHEEL_BASE / 2;
+    vr = CFG.V + omega * CFG.WHEEL_BASE / 2;
+  }
+
+  const v = (vl + vr) / 2, w = (vr - vl) / CFG.WHEEL_BASE;
+  s.x += v * Math.cos(s.theta) * CFG.DT;
+  s.y += v * Math.sin(s.theta) * CFG.DT;
+  s.theta += w * CFG.DT;
+  s.theta = wrapToPi(s.theta);
+
+  let contact = false;
+  for (const [cx, cy] of CFG.OBS) {
+    if (Math.hypot(s.x - cx, s.y - cy) < CFG.ROBOT_R + CFG.OBS_R) { contact = true; break; }
+  }
+  if (contact && !s.wasInContact) { s.collisions++; s.hits.push([s.x, s.y]); }
+  s.wasInContact = contact;
+  s.inContact = contact;
+  s.steps++;
+  if (s.path) s.path.push([s.x, s.y]);
+  if (atGoal(s)) { s.done = true; s.reached = true; }
+  else if (s.steps >= CFG.MAX_STEPS) { s.done = true; s.reached = false; }
+}
+
+// Trial n (1-100) of a condition uses trial_id = condition*100 + n, seed = trial_id*1000 + condition.
+function seedFor(rangeIdx, n) { return (rangeIdx * 100 + n) * 1000 + rangeIdx; }
+
+function runTrialHeadless(rangeIdx, n) {
+  const p = startPoseForSeed(seedFor(rangeIdx, n));
+  const s = newSim(rangeIdx, p.x, p.y, p.theta);
+  s.path = null; // no trail needed when running headless
+  while (!s.done) stepSim(s);
+  return { collisions: s.collisions, reached: s.reached ? 1 : 0, time: s.steps * CFG.DT, x: s.x, y: s.y };
+}
+// ==CORE END==
+
+// ---------------------------------------------------------------- UI
+(function () {
+  const $ = id => document.getElementById(id);
+  const canvas = $('arena'), ctx = canvas.getContext('2d');
+  let sim = null, start = { x: 0.5, y: 0.5, theta: Math.PI / 4 };
+  let running = false, lastT = 0, acc = 0;
+
+  const rangeIdx = () => +document.querySelector('input[name="range"]:checked').value;
+  const speed = () => +$('speed').value;
+
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function syncSliderLabels() {
+    $('sxv').textContent = start.x.toFixed(3) + ' m';
+    $('syv').textContent = start.y.toFixed(3) + ' m';
+    $('shv').textContent = (start.theta * 180 / Math.PI).toFixed(1) + '°';
+  }
+  function syncSliders() {
+    $('sx').value = start.x; $('sy').value = start.y; $('sh').value = start.theta * 180 / Math.PI;
+    syncSliderLabels();
+  }
+
+  function resetSim() {
+    running = false; acc = 0;
+    sim = newSim(rangeIdx(), start.x, start.y, start.theta);
+    $('run').textContent = 'Run';
+    refresh();
+  }
+
+  function refresh() { draw(); readout(); }
+
+  function readout() {
+    const s = sim;
+    let status = 'Ready', cls = '';
+    if (s.done) { status = s.reached ? 'Reached goal' : 'Timed out'; cls = s.reached ? 'st-goal' : 'st-timeout'; }
+    else if (s.steps > 0) status = running ? 'Running' : 'Paused';
+    const stEl = $('oStatus'); stEl.textContent = status; stEl.className = cls;
+    $('oMode').textContent = s.done ? '-' : (s.mode === 'turn' ? 'Turning in place' : 'Driving to goal');
+    const reading = readSensor(s.x, s.y, s.theta, s.range);
+    $('oSensor').textContent = reading < s.range ? reading.toFixed(2) + ' m' : 'Clear (' + s.range.toFixed(1) + ' m)';
+    const c = $('oColl'); c.textContent = s.collisions; c.className = s.inContact ? 'st-hit' : '';
+    $('oTime').textContent = (s.steps * CFG.DT).toFixed(2) + ' s';
+    $('oDist').textContent = Math.hypot(CFG.GOAL[0] - s.x, CFG.GOAL[1] - s.y).toFixed(2) + ' m';
+  }
+
+  function draw() {
+    const size = canvas.clientWidth || 600, dpr = window.devicePixelRatio || 1;
+    const px = Math.round(size * dpr);
+    if (canvas.width !== px) { canvas.width = px; canvas.height = px; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = size / 10, X = x => x * k, Y = y => size - y * k;
+    const cLine = css('--line'), cMuted = css('--muted'), cAccent = css('--accent'),
+          cBad = css('--bad'), cGood = css('--good'), cOb = css('--obstacle'), cBg = css('--bg');
+
+    ctx.fillStyle = cBg; ctx.fillRect(0, 0, size, size);
+
+    // grid and axis labels (meters)
+    ctx.strokeStyle = cLine; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let m = 1; m < 10; m++) {
+      ctx.moveTo(Math.round(X(m)) + 0.5, 0); ctx.lineTo(Math.round(X(m)) + 0.5, size);
+      ctx.moveTo(0, Math.round(Y(m)) + 0.5); ctx.lineTo(size, Math.round(Y(m)) + 0.5);
+    }
+    ctx.stroke();
+    ctx.fillStyle = cMuted; ctx.font = '11px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    for (let m = 2; m <= 8; m += 2) ctx.fillText(m + ' m', X(m) + 4, size - 4);
+    ctx.textBaseline = 'top';
+    for (let m = 2; m <= 8; m += 2) ctx.fillText(m + ' m', 4, Y(m) + 3);
+
+    // goal
+    ctx.beginPath(); ctx.arc(X(CFG.GOAL[0]), Y(CFG.GOAL[1]), CFG.GOAL_R * k, 0, Math.PI * 2);
+    ctx.globalAlpha = 0.25; ctx.fillStyle = cGood; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = cGood; ctx.lineWidth = 1.5; ctx.stroke();
+
+    // obstacles
+    ctx.fillStyle = cOb;
+    for (const [cx, cy] of CFG.OBS) { ctx.beginPath(); ctx.arc(X(cx), Y(cy), CFG.OBS_R * k, 0, Math.PI * 2); ctx.fill(); }
+
+    // trail
+    const s = sim;
+    if (s.path.length > 1) {
+      ctx.beginPath(); ctx.moveTo(X(s.path[0][0]), Y(s.path[0][1]));
+      for (let i = 1; i < s.path.length; i++) ctx.lineTo(X(s.path[i][0]), Y(s.path[i][1]));
+      ctx.globalAlpha = 0.55; ctx.strokeStyle = cAccent; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    // start marker
+    ctx.beginPath(); ctx.arc(X(s.path[0][0]), Y(s.path[0][1]), 2.5, 0, Math.PI * 2); ctx.fillStyle = cMuted; ctx.fill();
+
+    // sensor ray
+    const dx = Math.cos(s.theta), dy = Math.sin(s.theta);
+    const reading = readSensor(s.x, s.y, s.theta, s.range);
+    const hit = reading < s.range;
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = hit ? cBad : cMuted; ctx.globalAlpha = hit ? 1 : 0.7;
+    ctx.beginPath(); ctx.moveTo(X(s.x), Y(s.y)); ctx.lineTo(X(s.x + dx * reading), Y(s.y + dy * reading)); ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (hit) { ctx.beginPath(); ctx.arc(X(s.x + dx * reading), Y(s.y + dy * reading), 3, 0, Math.PI * 2); ctx.fillStyle = cBad; ctx.fill(); }
+
+    // collision markers
+    ctx.strokeStyle = cBad; ctx.lineWidth = 2;
+    for (const [hx, hy] of s.hits) {
+      ctx.beginPath(); ctx.arc(X(hx), Y(hy), 5, 0, Math.PI * 2); ctx.stroke();
+    }
+
+    // robot
+    ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), CFG.ROBOT_R * k, 0, Math.PI * 2);
+    ctx.fillStyle = s.inContact ? cBad : cAccent; ctx.globalAlpha = 0.9; ctx.fill(); ctx.globalAlpha = 1;
+    ctx.strokeStyle = cBg; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(X(s.x), Y(s.y)); ctx.lineTo(X(s.x + dx * CFG.ROBOT_R), Y(s.y + dy * CFG.ROBOT_R)); ctx.stroke();
+  }
+
+  function frame(t) {
+    if (!running) return;
+    const dtReal = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+    acc += dtReal * speed() / CFG.DT;
+    let n = Math.floor(acc); acc -= n;
+    while (n-- > 0 && !sim.done) stepSim(sim);
+    if (sim.done) { running = false; $('run').textContent = 'Run again'; }
+    refresh();
+    if (running) requestAnimationFrame(frame);
+  }
+
+  function toggleRun() {
+    if (sim.done) resetSim();
+    running = !running;
+    $('run').textContent = running ? 'Pause' : 'Resume';
+    if (running) { lastT = performance.now(); requestAnimationFrame(frame); }
+    refresh();
+  }
+
+  // ------------------------------------------------ events
+  $('run').addEventListener('click', toggleRun);
+  $('reset').addEventListener('click', resetSim);
+  document.querySelectorAll('input[name="range"]').forEach(el => el.addEventListener('change', resetSim));
+  ['sx', 'sy', 'sh'].forEach(id => $(id).addEventListener('input', () => {
+    start = { x: +$('sx').value, y: +$('sy').value, theta: +$('sh').value * Math.PI / 180 };
+    syncSliderLabels(); resetSim();
+  }));
+  $('loadTrial').addEventListener('click', () => {
+    let n = Math.round(+$('trial').value);
+    if (!(n >= 1)) n = 1; if (n > 100) n = 100;
+    $('trial').value = n;
+    start = startPoseForSeed(seedFor(rangeIdx(), n));
+    syncSliders(); resetSim();
+  });
+  $('batch').addEventListener('click', () => {
+    const btn = $('batch'); btn.disabled = true;
+    const t0 = performance.now();
+    const rows = $('batchRows'); rows.textContent = '';
+    for (let c = 0; c < 3; c++) {
+      const col = [], reached = [];
+      for (let n = 1; n <= 100; n++) { const r = runTrialHeadless(c, n); col.push(r.collisions); reached.push(r.reached); }
+      const mean = col.reduce((a, b) => a + b, 0) / col.length;
+      const sd = Math.sqrt(col.reduce((a, b) => a + (b - mean) ** 2, 0) / (col.length - 1));
+      const tr = document.createElement('tr');
+      [CFG.RANGES[c].toFixed(1) + ' m (' + CFG.NAMES[c] + ')', mean.toFixed(2), sd.toFixed(2),
+       reached.reduce((a, b) => a + b, 0) + '%'].forEach(txt => {
+        const td = document.createElement('td'); td.textContent = txt; tr.appendChild(td);
+      });
+      rows.appendChild(tr);
+    }
+    $('batchOut').hidden = false;
+    $('batchNote').textContent = 'Done in ' + Math.round(performance.now() - t0) + ' ms';
+    btn.disabled = false;
+  });
+
+  window.addEventListener('resize', draw);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+  new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  // initial state: experiment trial 1 at the short range
+  start = startPoseForSeed(seedFor(0, 1));
+  syncSliders();
+  resetSim();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+})();
+</script>
+</body>
+</html>
